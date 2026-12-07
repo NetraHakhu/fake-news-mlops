@@ -6,3 +6,4 @@ joblib
 mlflow
 pytest
 httpx
+dvc
