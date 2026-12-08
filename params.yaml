@@ -1,0 +1,6 @@
+train:
+  max_features: 5000
+  ngram_max: 2
+  C: 10
+  test_size: 0.2
+  seed: 42
