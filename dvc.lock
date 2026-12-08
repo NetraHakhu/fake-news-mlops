@@ -29,8 +29,8 @@ stages:
       size: 98000394
     - path: src/train.py
       hash: md5
-      md5: 754b1a77a0a7c451a63952d6b5b6fbb8
-      size: 1763
+      md5: aeabab2d662f5a536b54ade8cb6b5771
+      size: 1785
     params:
       params.yaml:
         train:
@@ -46,5 +46,5 @@ stages:
       size: 43
     - path: models/model.joblib
       hash: md5
-      md5: dc64d56b29573153535efaff3b013e4c
+      md5: 2d08732160ca7c3aba81e17ce5296538
       size: 229508

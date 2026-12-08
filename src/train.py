@@ -17,7 +17,8 @@ MODEL_PATH = Path("models/model.joblib")
 
 
 def main() -> None:
-    params = yaml.safe_load(open("params.yaml"))["train"]
+    with open("params.yaml") as f:
+        params = yaml.safe_load(f)["train"]
     df = pd.read_csv("data/processed.csv")
 
     X_train, X_test, y_train, y_test = train_test_split(
