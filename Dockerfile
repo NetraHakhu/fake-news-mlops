@@ -14,7 +14,7 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1
 COPY app/ app/
-COPY models/model.joblib models/model.joblib
+COPY models/model.joblib models/reference.json models/
 USER appuser
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s \

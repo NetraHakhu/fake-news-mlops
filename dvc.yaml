@@ -11,11 +11,13 @@ stages:
     cmd: python -m src.train
     deps:
       - src/train.py
+      - app/drift.py
       - data/processed.csv
     params:
       - train
     outs:
       - models/model.joblib
+      - models/reference.json
     metrics:
       - metrics.json:
           cache: false

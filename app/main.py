@@ -1,3 +1,4 @@
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -5,14 +6,17 @@ import joblib
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
+from app.drift import DriftMonitor
+
 MODEL_PATH = Path("models/model.joblib")
+REFERENCE_PATH = Path("models/reference.json")
 STATIC_DIR = Path(__file__).parent / "static"
 
-state = {"model": None}
+state = {"model": None, "drift": None}
 
 PREDICTIONS = Counter(
     "fakenews_predictions_total", "Predictions served, by label", ["label"]
@@ -27,16 +31,23 @@ INPUT_WORDS = Histogram(
     "Number of words in each request",
     buckets=[10, 25, 50, 100, 200, 400, 800, 1600],
 )
+DRIFT_SCORE = Gauge("fakenews_drift_score", "Input drift score (1.0 = alert threshold)")
+DRIFT_LENGTH = Gauge("fakenews_drift_length_shift", "Shift in average article length vs training")
+DRIFT_COVERAGE = Gauge("fakenews_drift_coverage_drop", "Drop in vocabulary coverage vs training")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if MODEL_PATH.exists():
-        state["model"] = joblib.load(MODEL_PATH)
+        model = joblib.load(MODEL_PATH)
+        state["model"] = model
+        if REFERENCE_PATH.exists():
+            reference = json.loads(REFERENCE_PATH.read_text())
+            state["drift"] = DriftMonitor(reference, model.named_steps["tfidf"].vocabulary_)
     yield
 
 
-app = FastAPI(title="Fake News Detector", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Fake News Detector", version="0.3.0", lifespan=lifespan)
 Instrumentator().instrument(app).expose(app)
 
 
@@ -51,7 +62,11 @@ class PredictResponse(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_loaded": state["model"] is not None}
+    return {
+        "status": "ok",
+        "model_loaded": state["model"] is not None,
+        "drift_monitoring": state["drift"] is not None,
+    }
 
 
 @app.post("/predict", response_model=PredictResponse)
@@ -67,6 +82,14 @@ def predict(req: PredictRequest):
     PREDICTIONS.labels(label=label).inc()
     CONFIDENCE.observe(confidence)
     INPUT_WORDS.observe(len(req.text.split()))
+
+    monitor = state["drift"]
+    if monitor is not None:
+        result = monitor.update(req.text)
+        if result is not None:
+            DRIFT_SCORE.set(result["score"])
+            DRIFT_LENGTH.set(result["length_shift"])
+            DRIFT_COVERAGE.set(result["coverage_drop"])
 
     return PredictResponse(label=label, confidence=confidence)
 

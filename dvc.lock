@@ -23,14 +23,18 @@ stages:
   train:
     cmd: python -m src.train
     deps:
+    - path: app/drift.py
+      hash: md5
+      md5: abfb110ee52422b50c3f924861c2e2ce
+      size: 1742
     - path: data/processed.csv
       hash: md5
       md5: ec8784d79bc7ea1ec2412b9d13a62489
       size: 98000394
     - path: src/train.py
       hash: md5
-      md5: aeabab2d662f5a536b54ade8cb6b5771
-      size: 1785
+      md5: 8318553d815cb142ea1bbaf9fc5112ec
+      size: 2443
     params:
       params.yaml:
         train:
@@ -46,5 +50,9 @@ stages:
       size: 43
     - path: models/model.joblib
       hash: md5
-      md5: 2d08732160ca7c3aba81e17ce5296538
+      md5: 4cf08564e341119cc45072b690872b1d
       size: 229508
+    - path: models/reference.json
+      hash: md5
+      md5: 917d790f23d95ea27e8e9bb5a3c93417
+      size: 81

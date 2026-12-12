@@ -13,6 +13,8 @@ from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 
+from app.drift import tokens, vocab_coverage
+
 MODEL_PATH = Path("models/model.joblib")
 
 
@@ -51,6 +53,19 @@ def main() -> None:
     MODEL_PATH.parent.mkdir(exist_ok=True)
     joblib.dump(model, MODEL_PATH)
     Path("metrics.json").write_text(json.dumps(metrics, indent=2))
+
+    # Reference statistics of the training data, used for drift monitoring
+    vocab = model.named_steps["tfidf"].vocabulary_
+    sample = X_train.sample(min(5000, len(X_train)), random_state=params["seed"])
+    toks = sample.map(tokens)
+    n_words = toks.map(len)
+    coverage = toks.map(lambda t: vocab_coverage(t, vocab))
+    reference = {
+        "mean_words": round(float(n_words.mean()), 2),
+        "std_words": round(float(n_words.std()), 2),
+        "vocab_coverage": round(float(coverage.mean()), 4),
+    }
+    Path("models/reference.json").write_text(json.dumps(reference, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,27 @@
+groups:
+  - name: fake-news-api
+    rules:
+      - alert: HighInputDrift
+        expr: fakenews_drift_score > 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Input drift detected"
+          description: "Incoming articles differ from training data (drift score above 1.0)."
+
+      - alert: HighLatencyP95
+        expr: histogram_quantile(0.95, sum(rate(http_request_duration_highr_seconds_bucket[1m])) by (le)) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency above 500 ms"
+
+      - alert: ApiDown
+        expr: up{job="fake-news-api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "API is not reachable by Prometheus"
