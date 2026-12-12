@@ -5,12 +5,28 @@ import joblib
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from prometheus_client import Counter, Histogram
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
 MODEL_PATH = Path("models/model.joblib")
 STATIC_DIR = Path(__file__).parent / "static"
 
 state = {"model": None}
+
+PREDICTIONS = Counter(
+    "fakenews_predictions_total", "Predictions served, by label", ["label"]
+)
+CONFIDENCE = Histogram(
+    "fakenews_prediction_confidence",
+    "Model confidence of each prediction",
+    buckets=[0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99, 1.0],
+)
+INPUT_WORDS = Histogram(
+    "fakenews_input_words",
+    "Number of words in each request",
+    buckets=[10, 25, 50, 100, 200, 400, 800, 1600],
+)
 
 
 @asynccontextmanager
@@ -20,7 +36,8 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Fake News Detector", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Fake News Detector", version="0.2.0", lifespan=lifespan)
+Instrumentator().instrument(app).expose(app)
 
 
 class PredictRequest(BaseModel):
@@ -44,7 +61,14 @@ def predict(req: PredictRequest):
         raise HTTPException(status_code=503, detail="Model not loaded. Run src/train.py first.")
     proba = model.predict_proba([req.text.lower()])[0]  # [P(fake), P(real)]
     idx = int(proba.argmax())
-    return PredictResponse(label="real" if idx == 1 else "fake", confidence=round(float(proba[idx]), 4))
+    label = "real" if idx == 1 else "fake"
+    confidence = round(float(proba[idx]), 4)
+
+    PREDICTIONS.labels(label=label).inc()
+    CONFIDENCE.observe(confidence)
+    INPUT_WORDS.observe(len(req.text.split()))
+
+    return PredictResponse(label=label, confidence=confidence)
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
