@@ -13,51 +13,108 @@
   }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.55 Georgia,serif; }
-  main { max-width:680px; margin:0 auto; padding:56px 20px 80px; }
-  h1 { font-size:2.1rem; line-height:1.2; margin:0 0 8px; }
-  p.lead { color:var(--muted); margin:0 0 28px; }
-  textarea { width:100%; min-height:220px; padding:14px; resize:vertical; font:16px/1.5 Georgia,serif;
+  main { max-width:720px; margin:0 auto; padding:48px 20px 80px; }
+  h1 { font-size:2rem; line-height:1.2; margin:0 0 8px; }
+  h2 { font:600 15px system-ui,sans-serif; color:var(--muted); margin:32px 0 8px; text-transform:uppercase; letter-spacing:.04em; }
+  p.lead { color:var(--muted); margin:0 0 20px; }
+  .examples { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .examples button { margin:0; padding:7px 14px; font:14px system-ui,sans-serif; color:var(--accent);
+                     background:transparent; border:1px solid var(--accent); border-radius:999px; }
+  textarea { width:100%; min-height:200px; padding:14px; resize:vertical; font:16px/1.5 Georgia,serif;
              color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:4px; }
   textarea:focus, button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
-  button { margin-top:14px; padding:11px 22px; font:600 16px system-ui,sans-serif; color:#fff;
-           background:var(--accent); border:0; border-radius:4px; cursor:pointer; }
-  button:disabled { opacity:.6; cursor:wait; }
-  #result { margin-top:28px; padding:18px 20px; border-left:6px solid var(--line);
+  button { cursor:pointer; }
+  #go { margin-top:14px; padding:11px 22px; font:600 16px system-ui,sans-serif; color:#fff;
+        background:var(--accent); border:0; border-radius:4px; }
+  #go:disabled { opacity:.6; cursor:wait; }
+  #result { margin-top:24px; padding:18px 20px; border-left:6px solid var(--line);
             background:var(--surface); display:none; }
   #result.real { border-color:var(--real); } #result.fake { border-color:var(--fake); }
   #verdict { font-size:1.5rem; font-weight:700; margin:0; }
   #result.real #verdict { color:var(--real); } #result.fake #verdict { color:var(--fake); }
-  #detail { margin:4px 0 0; color:var(--muted); font:15px system-ui,sans-serif; }
+  .bar { height:10px; background:var(--line); border-radius:5px; margin:10px 0 4px; overflow:hidden; }
+  #fill { height:100%; width:0; background:var(--line); transition:width .4s; }
+  #result.real #fill { background:var(--real); } #result.fake #fill { background:var(--fake); }
+  #detail { margin:0; color:var(--muted); font:15px system-ui,sans-serif; }
+  #words { margin:12px 0 0; display:flex; flex-wrap:wrap; gap:6px; }
+  #words span { padding:3px 10px; font:14px system-ui,sans-serif; border:1px solid var(--line); border-radius:999px; }
+  #words-label { margin:14px 0 0; color:var(--muted); font:14px system-ui,sans-serif; }
   #error { color:var(--fake); margin-top:16px; font:15px system-ui,sans-serif; }
+  ul#history { list-style:none; margin:0; padding:0; font:15px system-ui,sans-serif; }
+  ul#history li { padding:8px 0; border-bottom:1px solid var(--line); display:flex; gap:10px; }
+  ul#history b.real { color:var(--real); } ul#history b.fake { color:var(--fake); }
+  ul#history .snippet { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .note { margin-top:36px; color:var(--muted); font:14px system-ui,sans-serif; }
 </style>
 </head>
 <body>
 <main>
   <h1>Check a news article</h1>
-  <p class="lead">Paste a headline and article text. The model estimates whether the writing resembles real or fake news.</p>
+  <p class="lead">Paste a headline and article text. The model estimates whether the writing style resembles real or fake news.</p>
+  <div class="examples">
+    <button type="button" data-ex="real">Try a real-style example</button>
+    <button type="button" data-ex="fake">Try a fake-style example</button>
+  </div>
   <textarea id="text" placeholder="Paste the headline and article text here (at least 20 characters)"></textarea>
-  <button id="go">Check article</button>
+  <button id="go" type="button">Check article</button>
   <div id="error" role="alert"></div>
-  <div id="result" aria-live="polite"><p id="verdict"></p><p id="detail"></p></div>
+  <div id="result" aria-live="polite">
+    <p id="verdict"></p>
+    <div class="bar"><div id="fill"></div></div>
+    <p id="detail"></p>
+    <p id="words-label">Words that pushed the model toward this answer:</p>
+    <div id="words"></div>
+  </div>
+  <h2>This session</h2>
+  <ul id="history"></ul>
+  <p class="note">This model judges writing style, not facts. It cannot verify whether a claim is true.</p>
 </main>
 <script>
+const EXAMPLES = {
+  real: "WASHINGTON The Senate voted on Tuesday to approve a spending bill after weeks of negotiations between party leaders. The measure now goes to the House, where a vote is expected next week, officials said.",
+  fake: "BREAKING you will not believe what the media is hiding from you about this secret plot. Share this before they delete it, because patriots must wake up and spread this message now!!!"
+};
 const btn = document.getElementById("go"), box = document.getElementById("text");
 const result = document.getElementById("result"), err = document.getElementById("error");
+const list = document.getElementById("history");
+
+document.querySelectorAll("[data-ex]").forEach(b =>
+  b.addEventListener("click", () => { box.value = EXAMPLES[b.dataset.ex]; box.focus(); }));
+
 btn.addEventListener("click", async () => {
   err.textContent = ""; result.style.display = "none";
-  if (box.value.trim().length < 20) { err.textContent = "Enter at least 20 characters of text."; return; }
+  const text = box.value;
+  if (text.trim().length < 20) { err.textContent = "Enter at least 20 characters of text."; return; }
   btn.disabled = true; btn.textContent = "Checking...";
   try {
-    const r = await fetch("/predict", { method:"POST",
-      headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ text: box.value }) });
+    const r = await fetch("/predict", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
     if (!r.ok) throw new Error((await r.json()).detail || "Request failed");
     const d = await r.json();
+    const pct = (d.confidence * 100).toFixed(1);
     result.className = d.label; result.style.display = "block";
     document.getElementById("verdict").textContent = d.label === "real" ? "Likely real" : "Likely fake";
-    document.getElementById("detail").textContent = "Model confidence: " + (d.confidence * 100).toFixed(1) + "%";
+    document.getElementById("fill").style.width = pct + "%";
+    document.getElementById("detail").textContent = "Model confidence: " + pct + "%";
+    const words = document.getElementById("words");
+    words.replaceChildren(...(d.top_words || []).map(w => {
+      const s = document.createElement("span"); s.textContent = w; return s;
+    }));
+    document.getElementById("words-label").style.display = (d.top_words || []).length ? "block" : "none";
+    addHistory(d.label, pct, text);
   } catch (e) { err.textContent = e.message; }
   btn.disabled = false; btn.textContent = "Check article";
 });
+
+function addHistory(label, pct, text) {
+  const li = document.createElement("li");
+  const tag = document.createElement("b"); tag.className = label;
+  tag.textContent = (label === "real" ? "Real " : "Fake ") + pct + "%";
+  const snip = document.createElement("span"); snip.className = "snippet";
+  snip.textContent = text.slice(0, 80);
+  li.append(tag, snip);
+  list.prepend(li);
+}
 </script>
 </body>
 </html>
