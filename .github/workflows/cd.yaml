@@ -56,3 +56,8 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/fake-news-api:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/fake-news-api:${{ github.sha }}
+
+                  - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: curl --fail --silent --show-error -X POST "$RENDER_DEPLOY_HOOK"
