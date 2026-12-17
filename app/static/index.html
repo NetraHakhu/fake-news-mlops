@@ -1,120 +1,96 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fake News Detector</title>
-<style>
-  :root { --paper:#f3f5f7; --ink:#14212b; --muted:#5d6b76; --line:#c9d2d9;
-          --real:#1f7a4d; --fake:#b3322d; --accent:#1d4e7a; --surface:#fff; }
-  @media (prefers-color-scheme: dark) {
-    :root { --paper:#0f171d; --ink:#e8eef2; --muted:#93a2ad; --line:#2a3a46;
-            --real:#4cc58b; --fake:#f2706a; --accent:#6db0e6; --surface:#16222b; }
-  }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.55 Georgia,serif; }
-  main { max-width:720px; margin:0 auto; padding:48px 20px 80px; }
-  h1 { font-size:2rem; line-height:1.2; margin:0 0 8px; }
-  h2 { font:600 15px system-ui,sans-serif; color:var(--muted); margin:32px 0 8px; text-transform:uppercase; letter-spacing:.04em; }
-  p.lead { color:var(--muted); margin:0 0 20px; }
-  .examples { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
-  .examples button { margin:0; padding:7px 14px; font:14px system-ui,sans-serif; color:var(--accent);
-                     background:transparent; border:1px solid var(--accent); border-radius:999px; }
-  textarea { width:100%; min-height:200px; padding:14px; resize:vertical; font:16px/1.5 Georgia,serif;
-             color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:4px; }
-  textarea:focus, button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
-  button { cursor:pointer; }
-  #go { margin-top:14px; padding:11px 22px; font:600 16px system-ui,sans-serif; color:#fff;
-        background:var(--accent); border:0; border-radius:4px; }
-  #go:disabled { opacity:.6; cursor:wait; }
-  #result { margin-top:24px; padding:18px 20px; border-left:6px solid var(--line);
-            background:var(--surface); display:none; }
-  #result.real { border-color:var(--real); } #result.fake { border-color:var(--fake); }
-  #verdict { font-size:1.5rem; font-weight:700; margin:0; }
-  #result.real #verdict { color:var(--real); } #result.fake #verdict { color:var(--fake); }
-  .bar { height:10px; background:var(--line); border-radius:5px; margin:10px 0 4px; overflow:hidden; }
-  #fill { height:100%; width:0; background:var(--line); transition:width .4s; }
-  #result.real #fill { background:var(--real); } #result.fake #fill { background:var(--fake); }
-  #detail { margin:0; color:var(--muted); font:15px system-ui,sans-serif; }
-  #words { margin:12px 0 0; display:flex; flex-wrap:wrap; gap:6px; }
-  #words span { padding:3px 10px; font:14px system-ui,sans-serif; border:1px solid var(--line); border-radius:999px; }
-  #words-label { margin:14px 0 0; color:var(--muted); font:14px system-ui,sans-serif; }
-  #error { color:var(--fake); margin-top:16px; font:15px system-ui,sans-serif; }
-  ul#history { list-style:none; margin:0; padding:0; font:15px system-ui,sans-serif; }
-  ul#history li { padding:8px 0; border-bottom:1px solid var(--line); display:flex; gap:10px; }
-  ul#history b.real { color:var(--real); } ul#history b.fake { color:var(--fake); }
-  ul#history .snippet { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .note { margin-top:36px; color:var(--muted); font:14px system-ui,sans-serif; }
-</style>
-</head>
-<body>
-<main>
-  <h1>Check a news article</h1>
-  <p class="lead">Paste a headline and article text. The model estimates whether the writing style resembles real or fake news.</p>
-  <div class="examples">
-    <button type="button" data-ex="real">Try a real-style example</button>
-    <button type="button" data-ex="fake">Try a fake-style example</button>
-  </div>
-  <textarea id="text" placeholder="Paste the headline and article text here (at least 20 characters)"></textarea>
-  <button id="go" type="button">Check article</button>
-  <div id="error" role="alert"></div>
-  <div id="result" aria-live="polite">
-    <p id="verdict"></p>
-    <div class="bar"><div id="fill"></div></div>
-    <p id="detail"></p>
-    <p id="words-label">Words that pushed the model toward this answer:</p>
-    <div id="words"></div>
-  </div>
-  <h2>This session</h2>
-  <ul id="history"></ul>
-  <p class="note">This model judges writing style, not facts. It cannot verify whether a claim is true.</p>
-</main>
-<script>
-const EXAMPLES = {
-  real: "WASHINGTON The Senate voted on Tuesday to approve a spending bill after weeks of negotiations between party leaders. The measure now goes to the House, where a vote is expected next week, officials said.",
-  fake: "BREAKING you will not believe what the media is hiding from you about this secret plot. Share this before they delete it, because patriots must wake up and spread this message now!!!"
-};
-const btn = document.getElementById("go"), box = document.getElementById("text");
-const result = document.getElementById("result"), err = document.getElementById("error");
-const list = document.getElementById("history");
+"""Latest headlines and news about prominent figures, from public RSS feeds."""
+import time
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
-document.querySelectorAll("[data-ex]").forEach(b =>
-  b.addEventListener("click", () => { box.value = EXAMPLES[b.dataset.ex]; box.focus(); }));
+from fastapi import APIRouter
 
-btn.addEventListener("click", async () => {
-  err.textContent = ""; result.style.display = "none";
-  const text = box.value;
-  if (text.trim().length < 20) { err.textContent = "Enter at least 20 characters of text."; return; }
-  btn.disabled = true; btn.textContent = "Checking...";
-  try {
-    const r = await fetch("/predict", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
-    if (!r.ok) throw new Error((await r.json()).detail || "Request failed");
-    const d = await r.json();
-    const pct = (d.confidence * 100).toFixed(1);
-    result.className = d.label; result.style.display = "block";
-    document.getElementById("verdict").textContent = d.label === "real" ? "Likely real" : "Likely fake";
-    document.getElementById("fill").style.width = pct + "%";
-    document.getElementById("detail").textContent = "Model confidence: " + pct + "%";
-    const words = document.getElementById("words");
-    words.replaceChildren(...(d.top_words || []).map(w => {
-      const s = document.createElement("span"); s.textContent = w; return s;
-    }));
-    document.getElementById("words-label").style.display = (d.top_words || []).length ? "block" : "none";
-    addHistory(d.label, pct, text);
-  } catch (e) { err.textContent = e.message; }
-  btn.disabled = false; btn.textContent = "Check article";
-});
+router = APIRouter()
 
-function addHistory(label, pct, text) {
-  const li = document.createElement("li");
-  const tag = document.createElement("b"); tag.className = label;
-  tag.textContent = (label === "real" ? "Real " : "Fake ") + pct + "%";
-  const snip = document.createElement("span"); snip.className = "snippet";
-  snip.textContent = text.slice(0, 80);
-  li.append(tag, snip);
-  list.prepend(li);
+CACHE_SECONDS = 600  # refresh at most every 10 minutes
+RETRY_SECONDS = 60  # retry sooner when every feed failed
+USER_AGENT = "Mozilla/5.0 (compatible; FakeNewsDetector/1.0)"
+
+HEADLINE_FEEDS = {
+    "BBC": "https://feeds.bbci.co.uk/news/rss.xml",
+    "The Guardian": "https://www.theguardian.com/world/rss",
+    "The Hindu": "https://www.thehindu.com/news/national/feeder/default.rss",
+    "Indian Express": "https://indianexpress.com/feed/",
+    "Hindustan Times": "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml",
+    "Times of India": "https://timesofindia.indiatimes.com/rssfeedstopstories.cms",
 }
-</script>
-</body>
-</html>
+
+# Edit this list to change whose news is shown.
+FIGURES = [
+    "Narendra Modi",
+    "Rahul Gandhi",
+    "Donald Trump",
+    "Elon Musk",
+    "Virat Kohli",
+    "Mukesh Ambani",
+]
+
+cache = {"at": 0.0, "ttl": 0, "data": None}
+
+
+def figure_url(name: str) -> str:
+    query = urllib.parse.quote_plus(f"{name} when:2d")
+    return f"https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
+
+
+def parse_feed(xml_bytes: bytes, limit: int = 5) -> list[dict]:
+    """Return up to `limit` items with a title and an http(s) link."""
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError:
+        return []
+    items = []
+    for item in root.iter("item"):
+        title = (item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        if title and link.lower().startswith(("http://", "https://")):
+            items.append({"title": title, "link": link})
+        if len(items) >= limit:
+            break
+    return items
+
+
+def fetch(url: str, limit: int) -> list[dict]:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            return parse_feed(resp.read(2_000_000), limit)
+    except Exception:  # a broken feed must never break the page
+        return []
+
+
+def build_news() -> dict:
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        feed_jobs = {n: pool.submit(fetch, u, 6) for n, u in HEADLINE_FEEDS.items()}
+        fig_jobs = {n: pool.submit(fetch, figure_url(n), 3) for n in FIGURES}
+        per_source = {n: job.result() for n, job in feed_jobs.items()}
+        figures = [{"name": n, "items": job.result()} for n, job in fig_jobs.items()]
+
+    headlines = []
+    for i in range(6):  # round-robin so no single paper dominates the ticker
+        for source, items in per_source.items():
+            if i < len(items):
+                headlines.append({"source": source, **items[i]})
+    return {
+        "headlines": headlines,
+        "figures": figures,
+        "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+@router.get("/news")
+def news():
+    now = time.time()
+    if cache["data"] is None or now - cache["at"] > cache["ttl"]:
+        data = build_news()
+        ttl = CACHE_SECONDS if data["headlines"] else RETRY_SECONDS
+        cache.update(at=now, data=data, ttl=ttl)
+    return cache["data"]
