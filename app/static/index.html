@@ -111,7 +111,7 @@
   .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); padding:14px; }
   .panel h2 { margin:0 0 10px; font-size:.95rem; display:flex; align-items:center; gap:8px; }
   .panel h2 .live { font-size:10px; padding:2px 7px; }
-  .player { position:relative; aspect-ratio:16/9; background:#000; border-radius:10px; overflow:hidden; }
+  .player { position:relative; aspect-ratio:1/1; background:#000; border-radius:10px; overflow:hidden; }
   .player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
   .player .ph { position:absolute; inset:0; display:grid; place-items:center; text-align:center; padding:10px;
                 color:#cbd5e1; font-size:13px; background:linear-gradient(135deg,#0b1020,#1b2a6b); }
@@ -134,7 +134,8 @@
     .rail.left { left:calc(50% - 380px - var(--rw,220px) - 16px); }
     .rail.right { right:calc(50% - 380px - var(--rw,220px) - 16px); }
   }
-  @media (min-width:1480px) { :root { --rw:272px; } }
+  @media (min-width:1340px) { :root { --rw:260px; } }
+  @media (min-width:1520px) { :root { --rw:300px; } }
   .sources h3 { font-size:.8rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 8px; }
   .links { display:flex; flex-wrap:wrap; gap:8px; }
   .links a { text-decoration:none; color:var(--ink); background:var(--bg); border:1px solid var(--line);
@@ -224,7 +225,15 @@
     <div class="ytlink" id="ytlink">Streams come from each channel&rsquo;s official YouTube page.</div>
   </section>
 </aside>
-<aside class="rail right" aria-label="Latest updates">
+<aside class="rail right" aria-label="Anchors and latest updates">
+  <section class="panel" style="margin-bottom:14px">
+    <h2>Anchors &amp; presenters</h2>
+    <ul class="feed">
+      <li><div class="src">BBC News</div><a href="https://en.wikipedia.org/wiki/List_of_current_BBC_newsreaders_and_reporters" target="_blank" rel="noopener noreferrer">Presenters and correspondents</a></li>
+      <li><div class="src">Sky News</div><a href="https://en.wikipedia.org/wiki/Sky_News_presenters_and_editorial_staff" target="_blank" rel="noopener noreferrer">Presenters and editorial team</a></li>
+    </ul>
+    <p class="ytlink" style="margin:10px 0 0">Rosters change often, so these open maintained public lists.</p>
+  </section>
   <section class="panel">
     <h2>Latest updates</h2>
     <ul class="feed" id="feed"><li class="empty">Loading updates...</li></ul>
