@@ -11,12 +11,13 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
 from app.drift import DriftMonitor
+from app.headlines import get_headlines
 
 MODEL_PATH = Path("models/model.joblib")
 REFERENCE_PATH = Path("models/reference.json")
 STATIC_DIR = Path(__file__).parent / "static"
 
-state = {"model": None, "drift": None, "features": None}
+state = {"model": None, "drift": None}
 
 PREDICTIONS = Counter(
     "fakenews_predictions_total", "Predictions served, by label", ["label"]
@@ -41,7 +42,6 @@ async def lifespan(app: FastAPI):
     if MODEL_PATH.exists():
         model = joblib.load(MODEL_PATH)
         state["model"] = model
-        state["features"] = model.named_steps["tfidf"].get_feature_names_out()
         if REFERENCE_PATH.exists():
             reference = json.loads(REFERENCE_PATH.read_text())
             state["drift"] = DriftMonitor(reference, model.named_steps["tfidf"].vocabulary_)
@@ -59,22 +59,6 @@ class PredictRequest(BaseModel):
 class PredictResponse(BaseModel):
     label: str
     confidence: float
-    top_words: list[str] = Field(default_factory=list)
-
-
-def top_words_for(model, text: str, label_idx: int, n: int = 6) -> list[str]:
-    """Words that pushed the model toward its answer (weight x tf-idf value)."""
-    vec = model.named_steps["tfidf"]
-    coef = model.named_steps["clf"].coef_[0]  # positive = real, negative = fake
-    row = vec.transform([text.lower()]).tocoo()
-    sign = 1 if label_idx == 1 else -1
-    scored = [
-        (sign * coef[col] * val, state["features"][col])
-        for col, val in zip(row.col, row.data)
-    ]
-    scored = [s for s in scored if s[0] > 0]
-    scored.sort(reverse=True)
-    return [word for _, word in scored[:n]]
 
 
 @app.get("/health")
@@ -84,6 +68,13 @@ def health():
         "model_loaded": state["model"] is not None,
         "drift_monitoring": state["drift"] is not None,
     }
+
+
+@app.get("/headlines")
+async def headlines():
+    items = await get_headlines()
+    sources = list(dict.fromkeys(item["source"] for item in items))
+    return {"items": items, "sources": sources}
 
 
 @app.post("/predict", response_model=PredictResponse)
@@ -108,9 +99,7 @@ def predict(req: PredictRequest):
             DRIFT_LENGTH.set(result["length_shift"])
             DRIFT_COVERAGE.set(result["coverage_drop"])
 
-    return PredictResponse(
-        label=label, confidence=confidence, top_words=top_words_for(model, req.text, idx)
-    )
+    return PredictResponse(label=label, confidence=confidence)
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

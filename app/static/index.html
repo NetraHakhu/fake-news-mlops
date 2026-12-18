@@ -1,96 +1,333 @@
-"""Latest headlines and news about prominent figures, from public RSS feeds."""
-import time
-import urllib.parse
-import urllib.request
-import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake News Detector</title>
+<style>
+  :root {
+    --bg:#f4f6fb; --card:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0;
+    --accent:#4f46e5; --accent2:#7c3aed; --real:#059669; --real-bg:#ecfdf5;
+    --fake:#dc2626; --fake-bg:#fef2f2; --shadow:0 10px 30px rgba(15,23,42,.08);
+  }
+  :root[data-theme="dark"] {
+    --bg:#0b1020; --card:#131a2e; --ink:#e8ecf7; --muted:#94a3b8; --line:#243049;
+    --accent:#818cf8; --accent2:#a78bfa; --real:#34d399; --real-bg:#0f2a24;
+    --fake:#f87171; --fake-bg:#2c1518; --shadow:0 10px 30px rgba(0,0,0,.4);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding-bottom:64px; background-color:var(--bg); color:var(--ink);
+         background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px),radial-gradient(ellipse at 50% 0,var(--glow),transparent 65%);
+         background-size:44px 44px,44px 44px,100% 700px; background-repeat:repeat,repeat,no-repeat;
+         font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .hero { background:linear-gradient(120deg,#070d24 0%,#14246b 55%,#a31621 100%); border-bottom:4px solid #dc2626; color:#fff;
+          padding:40px 20px 90px; }
+  .wrap { max-width:760px; margin:0 auto; }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .brand { font-weight:700; letter-spacing:.3px; display:flex; align-items:center; gap:10px; }
+  .logo { width:34px; height:34px; border-radius:10px; background:rgba(255,255,255,.2);
+          display:grid; place-items:center; font-size:18px; }
+  #theme { background:rgba(255,255,255,.18); color:#fff; border:0; border-radius:999px;
+           padding:8px 14px; cursor:pointer; font:600 14px system-ui,sans-serif; }
+  h1 { font-size:clamp(1.8rem,5vw,2.6rem); line-height:1.15; margin:28px 0 10px; }
+  .hero p { margin:0; opacity:.9; max-width:560px; }
+  main { margin-top:-56px; padding:0 20px 60px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px;
+          box-shadow:var(--shadow); padding:22px; }
+  .label { font-weight:600; margin-bottom:8px; display:block; }
+  textarea { width:100%; min-height:190px; resize:vertical; padding:14px; font:16px/1.5 inherit;
+             font-family:inherit; color:var(--ink); background:var(--bg);
+             border:1.5px solid var(--line); border-radius:12px; transition:border-color .15s; }
+  textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 4px rgba(79,70,229,.15); }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px;
+         flex-wrap:wrap; margin-top:10px; }
+  .count { color:var(--muted); font-size:14px; }
+  .samples { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .samples span { color:var(--muted); font-size:14px; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:999px;
+          padding:6px 12px; font-size:14px; cursor:pointer; transition:all .15s; }
+  .chip:hover { border-color:var(--accent); color:var(--accent); }
+  .actions { display:flex; gap:10px; margin-top:16px; }
+  .btn { border:0; border-radius:12px; padding:12px 22px; font:600 16px system-ui,sans-serif;
+         cursor:pointer; transition:transform .1s, opacity .15s; }
+  .btn:active { transform:scale(.98); }
+  .primary { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; flex:1; }
+  .ghost { background:transparent; color:var(--muted); border:1px solid var(--line); }
+  .btn:disabled { opacity:.6; cursor:wait; }
+  .btn:focus-visible, .chip:focus-visible, #theme:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  #error { color:var(--fake); margin-top:12px; font-size:15px; min-height:1px; }
+  #result { display:none; margin-top:20px; border-radius:14px; padding:20px; border:1.5px solid var(--line);
+            animation:pop .3s ease; }
+  #result.real { background:var(--real-bg); border-color:var(--real); }
+  #result.fake { background:var(--fake-bg); border-color:var(--fake); }
+  @keyframes pop { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  .verdict { display:flex; align-items:center; gap:12px; }
+  .icon { width:44px; height:44px; border-radius:50%; display:grid; place-items:center;
+          font-size:22px; color:#fff; flex:none; }
+  #result.real .icon { background:var(--real); } #result.fake .icon { background:var(--fake); }
+  #vtext { font-size:1.5rem; font-weight:700; margin:0; }
+  #result.real #vtext { color:var(--real); } #result.fake #vtext { color:var(--fake); }
+  .meter { margin-top:16px; height:12px; background:var(--line); border-radius:999px; overflow:hidden; }
+  #bar { height:100%; width:0; border-radius:999px; transition:width .7s cubic-bezier(.2,.8,.2,1); }
+  #result.real #bar { background:var(--real); } #result.fake #bar { background:var(--fake); }
+  .meta { display:flex; justify-content:space-between; color:var(--muted); font-size:14px; margin-top:6px; }
+  .note { margin:14px 0 0; color:var(--muted); font-size:14px; }
+  h2 { font-size:1.05rem; margin:28px 0 10px; }
+  #history { list-style:none; padding:0; margin:0; display:grid; gap:8px; }
+  #history li { display:flex; align-items:center; gap:10px; background:var(--card);
+                border:1px solid var(--line); border-radius:12px; padding:10px 14px; font-size:14px; }
+  .tag { font-weight:700; font-size:12px; text-transform:uppercase; padding:3px 9px; border-radius:999px; flex:none; }
+  .tag.real { background:var(--real-bg); color:var(--real); } .tag.fake { background:var(--fake-bg); color:var(--fake); }
+  .snippet { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
+  .empty { color:var(--muted); font-size:14px; }
+  :root { --grid:rgba(15,23,42,.05); --glow:rgba(79,70,229,.14); }
+  :root[data-theme="dark"] { --grid:rgba(255,255,255,.045); --glow:rgba(220,38,38,.22); }
+  .live { display:inline-flex; align-items:center; gap:6px; background:#dc2626; color:#fff; font-weight:800;
+          font-size:12px; letter-spacing:.1em; padding:3px 10px; border-radius:4px; }
+  .live i { width:8px; height:8px; border-radius:50%; background:#fff; animation:blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity:.2; } }
+  .stories { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:12px; }
+  .story { background:var(--bg); border:1px solid var(--line); border-left:4px solid #dc2626; border-radius:10px; padding:12px 14px; }
+  .story .src { font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#dc2626; }
+  .story a { display:block; color:var(--ink); text-decoration:none; font-weight:700; margin:4px 0; line-height:1.35; }
+  .story a:hover { color:var(--accent); }
+  .story p { margin:0; color:var(--muted); font-size:14px; display:-webkit-box; -webkit-line-clamp:3;
+             -webkit-box-orient:vertical; overflow:hidden; }
+  .ticker { position:fixed; left:0; right:0; bottom:0; z-index:50; display:flex; height:48px;
+            background:#0b1020; border-top:3px solid #dc2626; color:#fff; }
+  .ticker .tk-label { background:#dc2626; font-weight:800; letter-spacing:.08em; padding:0 16px;
+                 display:flex; align-items:center; flex:none; font-size:14px; }
+  .track-wrap { overflow:hidden; flex:1; display:flex; align-items:center; }
+  .track { display:inline-flex; white-space:nowrap; animation:scroll var(--dur,80s) linear infinite; }
+  .track:hover { animation-play-state:paused; }
+  .track.static { animation:none; padding:0 16px; }
+  .track a { color:#fff; text-decoration:none; padding:0 14px; font-size:15px; }
+  .track a:hover { text-decoration:underline; }
+  .track a b { color:#f87171; margin-right:6px; }
+  .track a::after { content:"\25C6"; color:#dc2626; margin-left:28px; }
+  @keyframes scroll { to { transform:translateX(-50%); } }
+  @media (prefers-reduced-motion:reduce) { .track { animation:none; } .track-wrap { overflow-x:auto; } }
+  .sources h3 { font-size:.8rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 8px; }
+  .links { display:flex; flex-wrap:wrap; gap:8px; }
+  .links a { text-decoration:none; color:var(--ink); background:var(--bg); border:1px solid var(--line);
+             border-radius:10px; padding:8px 14px; font-size:14px; font-weight:600; transition:all .15s; }
+  .links a:hover { border-color:var(--accent); color:var(--accent); transform:translateY(-1px); }
+  .links a:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  footer { text-align:center; color:var(--muted); font-size:13px; padding-bottom:30px; }
+  @media (max-width:520px) { .card { padding:16px; } .hero { padding-bottom:80px; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="top">
+      <div class="brand"><span class="logo">&#128240;</span> Fake News Detector <span class="live"><i></i>LIVE</span></div>
+      <button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+    </div>
+    <h1>Does this article read like real news?</h1>
+    <p>Paste a headline and article text. A machine-learning model compares the writing style with thousands of real and fake news articles.</p>
+  </div>
+</header>
 
-from fastapi import APIRouter
+<main>
+  <div class="wrap">
+    <section class="card">
+      <label class="label" for="text">Article text</label>
+      <textarea id="text" placeholder="Paste the headline and article text here (at least 20 characters)"></textarea>
+      <div class="row">
+        <div class="samples">
+          <span>Try an example:</span>
+          <button class="chip" type="button" data-sample="0">News-style</button>
+          <button class="chip" type="button" data-sample="1">Sensational</button>
+        </div>
+        <div class="count" id="count">0 words</div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="go" type="button">Check article</button>
+        <button class="btn ghost" id="clear" type="button">Clear</button>
+      </div>
+      <div id="error" role="alert"></div>
 
-router = APIRouter()
+      <div id="result" aria-live="polite">
+        <div class="verdict"><div class="icon" id="icon"></div><p id="vtext"></p></div>
+        <div class="meter"><div id="bar"></div></div>
+        <div class="meta"><span>Model confidence</span><span id="pct"></span></div>
+        <p class="note">This model judges writing style, not facts. Treat the result as a signal and verify important claims with trusted sources.</p>
+      </div>
+    </section>
 
-CACHE_SECONDS = 600  # refresh at most every 10 minutes
-RETRY_SECONDS = 60  # retry sooner when every feed failed
-USER_AGENT = "Mozilla/5.0 (compatible; FakeNewsDetector/1.0)"
+    <h2>Recent checks</h2>
+    <ul id="history"><li class="empty">Your checks in this session will appear here.</li></ul>
+  </div>
+</main>
+<div class="wrap" style="max-width:800px;padding:0 20px 30px">
+  <section class="card" style="margin-bottom:20px">
+    <h2 style="margin-top:0">Top stories</h2>
+    <p class="note" id="srcnote" style="margin-top:0">Latest headlines from newspaper RSS feeds. This tool does not verify them.</p>
+    <div class="stories" id="stories"><p class="empty">Loading headlines...</p></div>
+  </section>
+  <section class="card sources">
+    <h2 style="margin-top:0">Verify with trusted newspapers</h2>
+    <p class="note" style="margin-top:0">Always cross-check important claims with established news organisations.</p>
+    <h3>International</h3>
+    <div class="links">
+      <a href="https://www.reuters.com" target="_blank" rel="noopener noreferrer">Reuters</a>
+      <a href="https://apnews.com" target="_blank" rel="noopener noreferrer">Associated Press</a>
+      <a href="https://www.bbc.com/news" target="_blank" rel="noopener noreferrer">BBC News</a>
+      <a href="https://www.theguardian.com" target="_blank" rel="noopener noreferrer">The Guardian</a>
+      <a href="https://www.nytimes.com" target="_blank" rel="noopener noreferrer">The New York Times</a>
+      <a href="https://www.washingtonpost.com" target="_blank" rel="noopener noreferrer">The Washington Post</a>
+    </div>
+    <h3>India</h3>
+    <div class="links">
+      <a href="https://www.thehindu.com" target="_blank" rel="noopener noreferrer">The Hindu</a>
+      <a href="https://indianexpress.com" target="_blank" rel="noopener noreferrer">The Indian Express</a>
+      <a href="https://www.hindustantimes.com" target="_blank" rel="noopener noreferrer">Hindustan Times</a>
+      <a href="https://timesofindia.indiatimes.com" target="_blank" rel="noopener noreferrer">The Times of India</a>
+      <a href="https://www.tribuneindia.com" target="_blank" rel="noopener noreferrer">The Tribune</a>
+    </div>
+  </section>
+</div>
+<div class="ticker" role="region" aria-label="Latest headlines">
+  <div class="tk-label">HEADLINES</div>
+  <div class="track-wrap"><div class="track static" id="track">Loading headlines...</div></div>
+</div>
+<footer>Built with FastAPI, scikit-learn, Docker and GitHub Actions</footer>
 
-HEADLINE_FEEDS = {
-    "BBC": "https://feeds.bbci.co.uk/news/rss.xml",
-    "The Guardian": "https://www.theguardian.com/world/rss",
-    "The Hindu": "https://www.thehindu.com/news/national/feeder/default.rss",
-    "Indian Express": "https://indianexpress.com/feed/",
-    "Hindustan Times": "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml",
-    "Times of India": "https://timesofindia.indiatimes.com/rssfeedstopstories.cms",
+<script>
+const SAMPLES = [
+  "WASHINGTON The central bank held interest rates steady on Wednesday and said inflation had eased slightly over the past quarter, according to a statement released after a two-day policy meeting. Officials said they would keep watching economic data before making any further decisions.",
+  "BREAKING you will not believe what the media is hiding from you about this secret plot. Shocking video proves everything they told you is a lie and real patriots must wake up and share this message now before they delete it."
+];
+const $ = (id) => document.getElementById(id);
+const box = $("text"), go = $("go"), err = $("error"), result = $("result");
+const history = [];
+
+/* Theme: follows the system, can be toggled */
+function applyTheme(t) {
+  document.documentElement.setAttribute("data-theme", t);
+  $("theme").textContent = t === "dark" ? "Light mode" : "Dark mode";
+}
+let saved = null;
+try { saved = localStorage.getItem("theme"); } catch (e) {}
+applyTheme(saved || "dark");
+$("theme").addEventListener("click", () => {
+  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  applyTheme(next);
+  try { localStorage.setItem("theme", next); } catch (e) {}
+});
+
+/* Word counter and examples */
+function updateCount() {
+  const n = box.value.trim() ? box.value.trim().split(/\s+/).length : 0;
+  $("count").textContent = n + (n === 1 ? " word" : " words");
+}
+box.addEventListener("input", updateCount);
+document.querySelectorAll(".chip").forEach((c) =>
+  c.addEventListener("click", () => { box.value = SAMPLES[+c.dataset.sample]; updateCount(); err.textContent = ""; }));
+$("clear").addEventListener("click", () => {
+  box.value = ""; updateCount(); err.textContent = ""; result.style.display = "none"; box.focus();
+});
+
+/* History list */
+function renderHistory() {
+  const ul = $("history");
+  ul.innerHTML = "";
+  if (!history.length) {
+    const li = document.createElement("li");
+    li.className = "empty"; li.textContent = "Your checks in this session will appear here.";
+    ul.appendChild(li); return;
+  }
+  history.forEach((h) => {
+    const li = document.createElement("li");
+    const tag = document.createElement("span");
+    tag.className = "tag " + h.label; tag.textContent = h.label;
+    const sn = document.createElement("span");
+    sn.className = "snippet"; sn.textContent = h.text;
+    const pc = document.createElement("span");
+    pc.className = "count"; pc.textContent = (h.confidence * 100).toFixed(1) + "%";
+    li.append(tag, sn, pc); ul.appendChild(li);
+  });
 }
 
-# Edit this list to change whose news is shown.
-FIGURES = [
-    "Narendra Modi",
-    "Rahul Gandhi",
-    "Donald Trump",
-    "Elon Musk",
-    "Virat Kohli",
-    "Mukesh Ambani",
-]
-
-cache = {"at": 0.0, "ttl": 0, "data": None}
-
-
-def figure_url(name: str) -> str:
-    query = urllib.parse.quote_plus(f"{name} when:2d")
-    return f"https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
-
-
-def parse_feed(xml_bytes: bytes, limit: int = 5) -> list[dict]:
-    """Return up to `limit` items with a title and an http(s) link."""
-    try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
-        return []
-    items = []
-    for item in root.iter("item"):
-        title = (item.findtext("title") or "").strip()
-        link = (item.findtext("link") or "").strip()
-        if title and link.lower().startswith(("http://", "https://")):
-            items.append({"title": title, "link": link})
-        if len(items) >= limit:
-            break
-    return items
-
-
-def fetch(url: str, limit: int) -> list[dict]:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=6) as resp:
-            return parse_feed(resp.read(2_000_000), limit)
-    except Exception:  # a broken feed must never break the page
-        return []
-
-
-def build_news() -> dict:
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        feed_jobs = {n: pool.submit(fetch, u, 6) for n, u in HEADLINE_FEEDS.items()}
-        fig_jobs = {n: pool.submit(fetch, figure_url(n), 3) for n in FIGURES}
-        per_source = {n: job.result() for n, job in feed_jobs.items()}
-        figures = [{"name": n, "items": job.result()} for n, job in fig_jobs.items()]
-
-    headlines = []
-    for i in range(6):  # round-robin so no single paper dominates the ticker
-        for source, items in per_source.items():
-            if i < len(items):
-                headlines.append({"source": source, **items[i]})
-    return {
-        "headlines": headlines,
-        "figures": figures,
-        "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+/* Check article */
+async function check() {
+  err.textContent = ""; result.style.display = "none";
+  const text = box.value.trim();
+  if (text.length < 20) { err.textContent = "Please enter at least 20 characters of text."; return; }
+  go.disabled = true; go.textContent = "Checking...";
+  try {
+    const r = await fetch("/predict", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    if (!r.ok) {
+      let msg = "Request failed (" + r.status + ")";
+      try { const j = await r.json(); if (typeof j.detail === "string") msg = j.detail; } catch (e) {}
+      throw new Error(msg);
     }
+    const d = await r.json();
+    const real = d.label === "real";
+    result.className = d.label; result.style.display = "block";
+    $("icon").textContent = real ? "\u2713" : "!";
+    $("vtext").textContent = real ? "Likely real" : "Likely fake";
+    $("pct").textContent = (d.confidence * 100).toFixed(1) + "%";
+    $("bar").style.width = "0";
+    requestAnimationFrame(() => requestAnimationFrame(() => { $("bar").style.width = (d.confidence * 100) + "%"; }));
+    history.unshift({ label: d.label, confidence: d.confidence,
+                      text: text.length > 90 ? text.slice(0, 90) + "..." : text });
+    if (history.length > 5) history.pop();
+    renderHistory();
+  } catch (e) {
+    err.textContent = e.message || "Something went wrong. Please try again.";
+  }
+  go.disabled = false; go.textContent = "Check article";
+}
+go.addEventListener("click", check);
+box.addEventListener("keydown", (e) => { if (e.ctrlKey && e.key === "Enter") check(); });
 
+/* Live headlines: running ticker and top stories */
+const safeUrl = (u) => (/^https?:\/\//i.test(u) ? u : "#");
+async function loadHeadlines() {
+  const track = $("track"), stories = $("stories");
+  try {
+    const r = await fetch("/headlines");
+    if (!r.ok) throw new Error("bad status");
+    const d = await r.json();
+    const items = d.items || [];
+    if (!items.length) throw new Error("empty");
 
-@router.get("/news")
-def news():
-    now = time.time()
-    if cache["data"] is None or now - cache["at"] > cache["ttl"]:
-        data = build_news()
-        ttl = CACHE_SECONDS if data["headlines"] else RETRY_SECONDS
-        cache.update(at=now, data=data, ttl=ttl)
-    return cache["data"]
+    const ticker = items.slice(0, 30);
+    track.textContent = "";
+    for (let k = 0; k < 2; k++) {          /* two copies give a seamless loop */
+      ticker.forEach((h) => {
+        const a = document.createElement("a");
+        a.href = safeUrl(h.link); a.target = "_blank"; a.rel = "noopener noreferrer";
+        const b = document.createElement("b"); b.textContent = h.source + ":";
+        a.append(b, document.createTextNode(" " + h.title));
+        track.appendChild(a);
+      });
+    }
+    track.style.setProperty("--dur", Math.max(60, ticker.length * 6) + "s");
+    track.classList.remove("static");
+
+    stories.textContent = "";
+    items.slice(0, 6).forEach((h) => {
+      const card = document.createElement("div"); card.className = "story";
+      const src = document.createElement("div"); src.className = "src"; src.textContent = h.source;
+      const a = document.createElement("a");
+      a.href = safeUrl(h.link); a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = h.title;
+      card.append(src, a);
+      if (h.summary) { const p = document.createElement("p"); p.textContent = h.summary; card.appendChild(p); }
+      stories.appendChild(card);
+    });
+    if ((d.sources || []).length) $("srcnote").textContent = "From " + d.sources.join(", ") + ". This tool does not verify these headlines.";
+  } catch (e) {
+    track.textContent = "Live headlines are unavailable right now.";
+    track.classList.add("static");
+    stories.textContent = "Live headlines are unavailable right now.";
+  }
+}
+loadHeadlines();
+setInterval(loadHeadlines, 600000);
+</script>
+</body>
+</html>
