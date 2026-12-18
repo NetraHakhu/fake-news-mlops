@@ -107,6 +107,34 @@
   .track a::after { content:"\25C6"; color:#dc2626; margin-left:28px; }
   @keyframes scroll { to { transform:translateX(-50%); } }
   @media (prefers-reduced-motion:reduce) { .track { animation:none; } .track-wrap { overflow-x:auto; } }
+  .rail { margin:0 auto 20px; max-width:800px; padding:0 20px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); padding:14px; }
+  .panel h2 { margin:0 0 10px; font-size:.95rem; display:flex; align-items:center; gap:8px; }
+  .panel h2 .live { font-size:10px; padding:2px 7px; }
+  .player { position:relative; aspect-ratio:16/9; background:#000; border-radius:10px; overflow:hidden; }
+  .player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .player .ph { position:absolute; inset:0; display:grid; place-items:center; text-align:center; padding:10px;
+                color:#cbd5e1; font-size:13px; background:linear-gradient(135deg,#0b1020,#1b2a6b); }
+  .chan { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 8px; }
+  .chan button { border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:999px;
+                 padding:5px 11px; font-size:13px; cursor:pointer; }
+  .chan button:hover { border-color:#dc2626; }
+  .chan button.on { background:#dc2626; border-color:#dc2626; color:#fff; }
+  .chan button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  .ytlink { font-size:12px; color:var(--muted); }
+  .ytlink a { color:var(--accent); }
+  .feed { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+  .feed li { border-left:3px solid #dc2626; padding-left:10px; }
+  .feed .src { font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#dc2626; }
+  .feed a { display:block; color:var(--ink); text-decoration:none; font-size:14px; line-height:1.35; }
+  .feed a:hover { color:var(--accent); }
+  @media (min-width:1240px) {
+    .rail { position:fixed; top:96px; bottom:64px; width:var(--rw,220px); max-width:none; margin:0; padding:0;
+            overflow-y:auto; z-index:5; }
+    .rail.left { left:calc(50% - 380px - var(--rw,220px) - 16px); }
+    .rail.right { right:calc(50% - 380px - var(--rw,220px) - 16px); }
+  }
+  @media (min-width:1480px) { :root { --rw:272px; } }
   .sources h3 { font-size:.8rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 8px; }
   .links { display:flex; flex-wrap:wrap; gap:8px; }
   .links a { text-decoration:none; color:var(--ink); background:var(--bg); border:1px solid var(--line);
@@ -188,6 +216,20 @@
     </div>
   </section>
 </div>
+<aside class="rail left" aria-label="Live news TV">
+  <section class="panel">
+    <h2><span class="live"><i></i>LIVE</span> News TV</h2>
+    <div class="player" id="player"><div class="ph">Pick a channel below to start watching</div></div>
+    <div class="chan" id="chan"></div>
+    <div class="ytlink" id="ytlink">Streams come from each channel&rsquo;s official YouTube page.</div>
+  </section>
+</aside>
+<aside class="rail right" aria-label="Latest updates">
+  <section class="panel">
+    <h2>Latest updates</h2>
+    <ul class="feed" id="feed"><li class="empty">Loading updates...</li></ul>
+  </section>
+</aside>
 <div class="ticker" role="region" aria-label="Latest headlines">
   <div class="tk-label">HEADLINES</div>
   <div class="track-wrap"><div class="track static" id="track">Loading headlines...</div></div>
@@ -284,6 +326,35 @@ async function check() {
 go.addEventListener("click", check);
 box.addEventListener("keydown", (e) => { if (e.ctrlKey && e.key === "Enter") check(); });
 
+/* Live TV panel: the stream loads only after a channel is chosen */
+const CHANNELS = [
+  { name: "Al Jazeera English", id: "UCNye-wNBqNL5ZzHSJj3l8Bg" },
+  { name: "Sky News", id: "UCoMdktPbSTixAyNGwb-UYkQ" },
+  { name: "DW News", id: "UCknLrEdhRCp1aegoMqRaCZg" },
+  { name: "NDTV 24x7", id: "UCZFMm1mMw0F81Z37aaEzTUA" },
+  { name: "Aaj Tak", id: "UCt4t-jeY85JegMlZ-E5UWtA" }
+];
+function playChannel(c, btn) {
+  const player = $("player"); player.textContent = "";
+  const f = document.createElement("iframe");
+  f.src = "https://www.youtube.com/embed/live_stream?channel=" + c.id + "&autoplay=1&mute=1";
+  f.title = c.name + " live stream";
+  f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+  f.allowFullscreen = true;
+  f.referrerPolicy = "strict-origin-when-cross-origin";
+  player.appendChild(f);
+  document.querySelectorAll("#chan button").forEach((b) => b.classList.toggle("on", b === btn));
+  const yl = $("ytlink"); yl.textContent = "Not playing? ";
+  const a = document.createElement("a");
+  a.href = "https://www.youtube.com/channel/" + c.id + "/live"; a.target = "_blank"; a.rel = "noopener noreferrer";
+  a.textContent = "Open " + c.name + " on YouTube"; yl.appendChild(a);
+}
+CHANNELS.forEach((c) => {
+  const b = document.createElement("button"); b.type = "button"; b.textContent = c.name;
+  b.addEventListener("click", () => playChannel(c, b));
+  $("chan").appendChild(b);
+});
+
 /* Live headlines: running ticker and top stories */
 const safeUrl = (u) => (/^https?:\/\//i.test(u) ? u : "#");
 async function loadHeadlines() {
@@ -319,11 +390,21 @@ async function loadHeadlines() {
       if (h.summary) { const p = document.createElement("p"); p.textContent = h.summary; card.appendChild(p); }
       stories.appendChild(card);
     });
+    const feed = $("feed"); feed.textContent = "";
+    items.slice(6, 20).forEach((h) => {
+      const li = document.createElement("li");
+      const src = document.createElement("div"); src.className = "src"; src.textContent = h.source;
+      const a = document.createElement("a");
+      a.href = safeUrl(h.link); a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = h.title;
+      li.append(src, a); feed.appendChild(li);
+    });
+    if (!feed.children.length) feed.textContent = "No more updates right now.";
     if ((d.sources || []).length) $("srcnote").textContent = "From " + d.sources.join(", ") + ". This tool does not verify these headlines.";
   } catch (e) {
     track.textContent = "Live headlines are unavailable right now.";
     track.classList.add("static");
     stories.textContent = "Live headlines are unavailable right now.";
+    $("feed").textContent = "Updates are unavailable right now.";
   }
 }
 loadHeadlines();
