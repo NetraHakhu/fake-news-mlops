@@ -22,7 +22,16 @@ A text classifier that labels news articles as likely **real** or likely **fake*
 - **CI** (GitHub Actions): lint with Ruff, tests with pytest
 - **CD** (GitHub Actions): download data, retrain, **F1 quality gate**, build and push image to Docker Hub, trigger Render deploy
 - **Monitoring**: request rate, latency, prediction mix, confidence, and an **input drift score** with Prometheus alert rules
+## Live news
 
+The page also shows live news, so the detector sits next to real headlines:
+
+- **Headlines ticker:** a running bar of the latest headlines from public newspaper RSS feeds (BBC, The Hindu, The Indian Express, NDTV, The Guardian, Al Jazeera).
+- **`GET /headlines`:** a FastAPI endpoint that fetches the feeds, keeps only the title, a short summary and a link to the original story, and caches the result for 10 minutes. Broken feeds are skipped, so one failing source never breaks the page.
+- **News TV panel:** official live streams from YouTube, loaded only after a channel is chosen.
+- **Latest updates:** a side list of recent stories from the same feeds.
+
+The headlines are shown as published and are not checked by the detector. The model was trained on older US news, so it is a style signal and not a fact-checker.
 ## Architecture
 
 ### Delivery pipeline
